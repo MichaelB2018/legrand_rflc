@@ -198,6 +198,7 @@ If you change the password on your LC7001:
 | **"Invalid authentication" error** | The password is wrong. Make sure it matches the password set on the LC7001. If you haven't set one, leave the password field blank. |
 | **`LCM1.local` doesn't work** | mDNS (`.local` names) often fails inside Docker containers. Use the hub's IP address instead. |
 | **Lights show as "Unavailable"** | The hub is disconnected or unauthenticated. Check the hub's power and network connection. The integration will reconnect automatically when the hub comes back. |
+| **"The LC7001 hub did not acknowledge the command"** | The hub didn't answer within 10 seconds, usually because the connection dropped mid-command. Wait for the integration to reconnect, then try again. |
 | **New zones not showing up** | Adding or removing zones on the hub triggers an automatic reload. If they don't appear, go to the integration and click **⋮** → **Reload**. |
 | **DHCP auto-discovery not working** | On Linux, the HA process needs `cap_net_raw` capability or must run as root. This doesn't affect manual setup. |
 
