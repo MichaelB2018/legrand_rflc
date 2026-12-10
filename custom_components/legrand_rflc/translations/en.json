@@ -89,6 +89,12 @@
         },
         "dimmer_failed": {
             "message": "Failed to control {entity}: {error}"
+        },
+        "command_timeout": {
+            "message": "The LC7001 hub did not acknowledge the command for {entity}"
+        },
+        "hub_unavailable": {
+            "message": "Cannot control {entity}: the LC7001 hub is not connected"
         }
     },
     "title": "Legrand RF Lighting Control"

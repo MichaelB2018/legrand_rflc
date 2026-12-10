@@ -674,9 +674,14 @@ class _ConnectionContext(contextlib.AbstractAsyncContextManager):
     async def __aexit__(self, et, ev, tb):
         self._writer.close()
         try:
-            await self._writer.wait_closed()
-        except OSError:
-            pass
+            # Bounded: with a dead peer, close() may never finish flushing.
+            await asyncio.wait_for(
+                self._writer.wait_closed(), _ConnectionContext.CLOSE_TIMEOUT
+            )
+        except OSError:  # includes TimeoutError
+            self._writer.transport.abort()
+
+    CLOSE_TIMEOUT: Final = 5.0
 
 
 class Connector(Authenticator):
@@ -737,28 +742,38 @@ class Connector(Authenticator):
                         self._host, self._port
                     ) as connection:
                         # connection success, will be closed with context exit
-                        count = 0
                         self._reader, self._writer = connection
                         await self._emit(self.EVENT_CONNECTED)
                         try:
                             return await self.session()
-                        except EOFError:
-                            _logger.warning("EOFError")
-                        except OSError as error:
-                            _logger.warning("OSError %s", error)
-                        except asyncio.TimeoutError:
-                            _logger.warning("asyncio.TimeoutError")
+                        except (EOFError, OSError) as error:  # incl. TimeoutError
+                            if self._loop_timeout < 0:
+                                raise OSError(
+                                    f"session failed: {error!r}"
+                                ) from error
+                            _logger.warning("%s %s", type(error).__name__, error)
+                        except self.Error:
+                            raise
+                        except Exception:  # pylint: disable=broad-except
+                            # Keep reconnecting: an escaped error would end
+                            # this task, and with it the integration, for good.
+                            if self._loop_timeout < 0:
+                                raise
+                            _logger.exception("unexpected session error")
                         finally:
+                            if self._authenticated:
+                                count = 0
                             self._reader, self._writer = None, None
+                            self._authenticated = False
                             await self._emit(self.EVENT_DISCONNECTED)
                 except OSError as error:
                     # connection error
                     if self._loop_timeout < 0:
                         raise
                     _logger.warning("OSError %s", error)
-                    # reconnect after exponential backoff
-                    await asyncio.sleep(min(2 ** count, self._loop_timeout))
-                    count += 1
+                # reconnect after exponential backoff
+                await asyncio.sleep(min(2 ** count, self._loop_timeout))
+                count += 1
         finally:
             self._task = None
 

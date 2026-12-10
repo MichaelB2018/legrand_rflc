@@ -22,6 +22,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.legrand_rflc.const import DOMAIN, LegrandRFLCData
@@ -72,6 +73,21 @@ async def test_switch_entity_created(
     state = hass.states.get("light.kitchen")
     assert state is not None
     assert state.state == STATE_OFF
+
+
+async def test_zone_devices_link_to_hub_device(
+    hass: HomeAssistant, setup_lights: MockHub
+) -> None:
+    """Test zone devices reference the hub device by registry ID."""
+    device_registry = dr.async_get(hass)
+    hub_device = device_registry.async_get_device(identifiers={(DOMAIN, MOCK_HOST)})
+    assert hub_device is not None
+    for zid in (0, 1):
+        zone_device = device_registry.async_get_device(
+            identifiers={(DOMAIN, f"{MOCK_HOST}:{zid}")}
+        )
+        assert zone_device is not None
+        assert zone_device.via_device_id == hub_device.id
 
 
 # ---- State updates via events ----
@@ -179,6 +195,24 @@ async def test_command_error_raises_ha_error(
             {ATTR_ENTITY_ID: "light.kitchen"},
             blocking=True,
         )
+
+
+async def test_command_without_reply_times_out(
+    hass: HomeAssistant, setup_lights: MockHub
+) -> None:
+    """Test a command whose reply never arrives fails instead of hanging."""
+    with (
+        patch.object(setup_lights, "handle_send", AsyncMock()),
+        patch("custom_components.legrand_rflc.light.COMMAND_TIMEOUT", 0.01),
+        pytest.raises(HomeAssistantError) as exc_info,
+    ):
+        await hass.services.async_call(
+            "light",
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: "light.living_room"},
+            blocking=True,
+        )
+    assert exc_info.value.translation_key == "command_timeout"
 
 
 # ---- Availability ----

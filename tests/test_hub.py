@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import logging
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from custom_components.legrand_rflc.hub import (
     REDACTED,
     Authenticator,
+    Connector,
     _redact_frame,
     hash_password,
 )
 
-HUB_LOGGER = "custom_components.legrand_rflc.hub"
+HUB_LOGGER = HUB_MODULE = "custom_components.legrand_rflc.hub"
 KEY = hash_password(b"secret")
 
 
@@ -75,3 +76,46 @@ def test_redact_received_frame() -> None:
         + REDACTED
         + '"}}'
     )
+
+
+class _FakeConnection:
+    async def __aenter__(self):
+        return MagicMock(), MagicMock()
+
+    async def __aexit__(self, *_exc):
+        return None
+
+
+class _FlakyConnector(Connector):
+    """Connector whose sessions fail with the given errors, then succeed."""
+
+    def __init__(self, errors: list[BaseException], **kwargs) -> None:
+        super().__init__("host", **kwargs)
+        self._errors = errors
+
+    async def session(self):
+        if self._errors:
+            raise self._errors.pop(0)
+        return "mac"
+
+
+async def test_loop_survives_unexpected_session_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    connector = _FlakyConnector([RuntimeError("boom"), EOFError()])
+    with (
+        patch(f"{HUB_MODULE}._ConnectionContext", return_value=_FakeConnection()),
+        patch(f"{HUB_MODULE}.asyncio.sleep", AsyncMock()) as sleep,
+    ):
+        assert await connector.loop() == "mac"
+    assert "unexpected session error" in caplog.text
+    assert sleep.await_count == 2  # backed off before each reconnect
+
+
+async def test_one_shot_loop_raises_oserror_on_session_failure() -> None:
+    connector = _FlakyConnector([EOFError()], loop_timeout=-1)
+    with (
+        patch(f"{HUB_MODULE}._ConnectionContext", return_value=_FakeConnection()),
+        pytest.raises(OSError),
+    ):
+        await connector.loop()

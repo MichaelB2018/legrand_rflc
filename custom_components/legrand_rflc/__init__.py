@@ -67,6 +67,7 @@ async def async_setup_entry(
             (dr.CONNECTION_NETWORK_MAC, mac_formatted)
         }
     hub_device = device_registry.async_get_or_create(**hub_device_kwargs)
+    entry.runtime_data.hub_device_id = hub_device.id
 
     # Clean up stale connection entries (e.g. IP was incorrectly stored as MAC
     # in older versions). Keep only the valid formatted MAC.
