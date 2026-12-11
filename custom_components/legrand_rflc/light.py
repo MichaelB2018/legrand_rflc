@@ -145,7 +145,17 @@ class _Switch(LightEntity):
                     self.entity_id,
                 )
                 return
+            was_on = self._attr_is_on
             self._apply_properties(message)
+            if self._attr_is_on != was_on:
+                # Records what the hub said, to tell hub state loss from our bugs.
+                _LOGGER.warning(
+                    "%s changed from %s to %s on reconnection; hub reported %s",
+                    self.entity_id,
+                    "on" if was_on else "off",
+                    "on" if self._attr_is_on else "off",
+                    message.get(self._hub.PROPERTY_LIST),
+                )
             self.async_write_ha_state()
 
         await self._hub.handle_send(

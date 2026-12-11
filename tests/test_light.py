@@ -242,6 +242,21 @@ async def test_availability_tracks_connection(
     assert state.state != "unavailable"
 
 
+async def test_reconnect_state_change_is_logged(
+    hass: HomeAssistant, setup_lights: MockHub, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test a state change from the reconnect refresh logs the hub's reply."""
+    hub = setup_lights
+    hub._zones[0] = make_zone(0, "Living Room", "Dimmer", False, 0)
+
+    await hub.emit(hub.EVENT_AUTHENTICATED, MOCK_HOST)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("light.living_room").state == "off"
+    assert "light.living_room changed from on to off on reconnection" in caplog.text
+    assert "light.kitchen changed" not in caplog.text
+
+
 # ---- Brightness normalization ----
 
 
